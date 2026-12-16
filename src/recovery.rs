@@ -127,7 +127,7 @@ impl Manifest {
     }
 }
 
-fn local_target(path: &Path) -> Result<PathBuf> {
+pub(crate) fn local_target(path: &Path) -> Result<PathBuf> {
     let abs = std::path::absolute(path).map_err(err)?;
     let name = abs
         .file_name()
@@ -159,7 +159,7 @@ fn readable(path: &Path) -> Result<File> {
 }
 
 impl Inventory {
-    pub fn save_inventory(&self, source: usize, path: &Path) -> Result<()> {
+    fn manifest(&self, source: usize) -> Result<Manifest> {
         if self.sample {
             return Err("Scan real folders before saving an inventory.".into());
         }
@@ -190,6 +190,11 @@ impl Inventory {
             });
         }
         m.validate()?;
+        m.directories.sort();
+        Ok(m)
+    }
+    pub fn save_inventory(&self, source: usize, path: &Path) -> Result<()> {
+        let m = self.manifest(source)?;
         let bytes = serde_json::to_vec(&m).map_err(err)?;
         if bytes.len() as u64 + 73 > MAX_SIZE {
             return Err("Inventory too large. Scan smaller folders.".into());
@@ -248,7 +253,23 @@ impl Plan {
         cancel: &AtomicBool,
         update: impl FnMut(&Progress),
     ) -> Result<Self> {
-        let manifest = Manifest::load(inventory)?;
+        Self::match_folders(Manifest::load(inventory)?, folders, cancel, update)
+    }
+    pub fn from_scan(
+        data: &Inventory,
+        source: usize,
+        folders: &[PathBuf],
+        cancel: &AtomicBool,
+        update: impl FnMut(&Progress),
+    ) -> Result<Self> {
+        Self::match_folders(data.manifest(source)?, folders, cancel, update)
+    }
+    fn match_folders(
+        manifest: Manifest,
+        folders: &[PathBuf],
+        cancel: &AtomicBool,
+        update: impl FnMut(&Progress),
+    ) -> Result<Self> {
         let hashes = manifest
             .files
             .iter()

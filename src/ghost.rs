@@ -201,7 +201,7 @@ impl Drive {
         let reg = CF_SYNC_REGISTRATION {
             StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
             ProviderName: windows_sys::w!("Vanish"),
-            ProviderVersion: windows_sys::w!("0.2.0"),
+            ProviderVersion: windows_sys::w!("0.3.0"),
             ..Default::default()
         };
         let policies = CF_SYNC_POLICIES {

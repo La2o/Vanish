@@ -3,26 +3,30 @@
 mod disk;
 #[cfg(windows)]
 pub mod ghost;
+pub mod history;
+pub mod planner;
 pub mod recovery;
 mod scan;
 pub use scan::{Progress, scan};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Source {
     pub path: String,
     pub disk: Option<u32>,
     pub files: usize,
     pub bytes: u64,
 }
-#[derive(Serialize, Debug)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Issue {
     pub path: String,
     pub reason: String,
 }
 #[derive(Default, Serialize, Debug)]
 pub struct Inventory {
+    pub snapshot: Option<history::Snapshot>,
+    pub historical: bool,
     pub sources: Vec<Source>,
     pub skipped: usize,
     pub issues: Vec<Issue>,
@@ -37,6 +41,7 @@ pub struct Inventory {
 }
 #[derive(Debug)]
 struct Entry {
+    stamp: Option<[u8; 32]>,
     path: String,
     source: usize,
     bytes: u64,
@@ -85,6 +90,7 @@ impl Inventory {
         self.sources[source].files += 1;
         self.sources[source].bytes += bytes;
         self.entries.push(Entry {
+            stamp: None,
             source,
             path,
             bytes,

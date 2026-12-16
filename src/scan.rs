@@ -10,6 +10,7 @@ use std::{
 #[derive(Default, serde::Serialize, Clone)]
 pub struct Progress {
     pub files: usize,
+    pub reused: usize,
     pub bytes: u64,
     pub skipped: usize,
 }
@@ -124,13 +125,81 @@ fn same(a: &Metadata, b: &Metadata) -> bool {
         && a.modified().is_ok()
         && a.modified().ok() == b.modified().ok()
 }
+#[cfg(windows)]
+fn identity(f: &File) -> Option<[u8; 32]> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let mut id = FILE_ID_INFO::default();
+    let mut times = FILE_BASIC_INFO::default();
+    // SAFETY: both output buffers match the requested class and f remains open.
+    unsafe {
+        if GetFileInformationByHandleEx(
+            f.as_raw_handle(),
+            FileIdInfo,
+            (&raw mut id).cast(),
+            size_of_val(&id) as u32,
+        ) == 0
+            || GetFileInformationByHandleEx(
+                f.as_raw_handle(),
+                FileBasicInfo,
+                (&raw mut times).cast(),
+                size_of_val(&times) as u32,
+            ) == 0
+        {
+            return None;
+        }
+    }
+    if id.FileId.Identifier == [0; 16] || times.ChangeTime <= 0 || times.LastWriteTime <= 0 {
+        return None;
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(&id.VolumeSerialNumber.to_le_bytes())
+        .update(&id.FileId.Identifier);
+    for n in [times.CreationTime, times.ChangeTime, times.LastWriteTime] {
+        h.update(&n.to_le_bytes());
+    }
+    Some(*h.finalize().as_bytes())
+}
+#[cfg(unix)]
+fn identity(f: &File) -> Option<[u8; 32]> {
+    use std::os::unix::fs::MetadataExt;
+    let m = f.metadata().ok()?;
+    let mut h = blake3::Hasher::new();
+    for n in [
+        m.dev(),
+        m.ino(),
+        m.ctime() as u64,
+        m.ctime_nsec() as u64,
+        m.mtime() as u64,
+        m.mtime_nsec() as u64,
+    ] {
+        h.update(&n.to_le_bytes());
+    }
+    Some(*h.finalize().as_bytes())
+}
+#[cfg(not(any(windows, unix)))]
+fn identity(_: &File) -> Option<[u8; 32]> {
+    None
+}
+pub(crate) type Cache = std::collections::HashMap<String, (u64, [u8; 32], blake3::Hash)>;
+pub(crate) struct Options {
+    pub blocks: bool,
+    pub cache: Option<Cache>,
+    pub exclude: Option<PathBuf>,
+}
+struct FileHash {
+    hash: blake3::Hash,
+    stamp: Option<[u8; 32]>,
+    reused: bool,
+}
 fn hash_file(
     path: &Path,
     meta: &Metadata,
     buffer: &mut [u8],
     blocks: &mut Option<Vec<blake3::Hash>>,
+    cache: Option<&Cache>,
     mut tick: impl FnMut(u64) -> bool,
-) -> io::Result<blake3::Hash> {
+) -> io::Result<FileHash> {
     let mut options = File::options();
     options.read(true);
     #[cfg(windows)]
@@ -138,10 +207,27 @@ fn hash_file(
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::*;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN);
+        if cache.is_some() {
+            options.share_mode(FILE_SHARE_READ);
+        }
     }
     let mut file = options.open(path)?;
     if !same(meta, &file.metadata()?) {
         return Err(io::Error::other("Changed before reading"));
+    }
+    let stamp = cache.and_then(|_| identity(&file));
+    if let (Some(stamp), Some(cache)) = (stamp, cache)
+        && let Some((len, old, hash)) = cache.get(&display(path))
+        && *len == meta.len()
+        && *old == stamp
+        && same(meta, &fs::symlink_metadata(path)?)
+        && identity(&file) == Some(stamp)
+    {
+        return Ok(FileHash {
+            hash: *hash,
+            stamp: Some(stamp),
+            reused: true,
+        });
     }
     let mut hasher = blake3::Hasher::new();
     let mut bytes = 0;
@@ -160,12 +246,17 @@ fn hash_file(
         hasher.update(&buffer[..n]);
     }
     if bytes != meta.len()
+        || (stamp.is_some() && stamp != identity(&file))
         || !same(meta, &file.metadata()?)
         || !same(meta, &fs::symlink_metadata(path)?)
     {
         return Err(io::Error::other("Changed while reading"));
     }
-    Ok(hasher.finalize())
+    Ok(FileHash {
+        hash: hasher.finalize(),
+        stamp,
+        reused: false,
+    })
 }
 
 pub fn scan(
@@ -179,10 +270,32 @@ pub(crate) const BLOCK: usize = 1024 * 1024;
 pub(crate) fn inventory(
     roots: &[PathBuf],
     cancel: &AtomicBool,
-    mut update: impl FnMut(&Progress),
+    update: impl FnMut(&Progress),
     index_blocks: bool,
 ) -> Result<Inventory, String> {
+    run(
+        roots,
+        cancel,
+        update,
+        Options {
+            blocks: index_blocks,
+            cache: None,
+            exclude: None,
+        },
+    )
+}
+pub(crate) fn run(
+    roots: &[PathBuf],
+    cancel: &AtomicBool,
+    mut update: impl FnMut(&Progress),
+    options: Options,
+) -> Result<Inventory, String> {
     let roots = validate(roots)?;
+    if let Some(path) = &options.exclude
+        && roots.iter().any(|p| key(p).starts_with(key(path)))
+    {
+        return Err("Select folders outside Vanish's history directory.".into());
+    }
     let mut data = Inventory::default();
     let mut buffer = vec![0; BLOCK];
     let mut progress = Progress::default();
@@ -244,29 +357,53 @@ pub(crate) fn inventory(
                     continue;
                 }
                 if meta.is_dir() {
+                    if options
+                        .exclude
+                        .as_ref()
+                        .is_some_and(|skip| key(skip) == key(&path))
+                    {
+                        continue;
+                    }
                     data.directories.push((idx, display(&path)));
                     stack.push(path);
                     continue;
                 }
                 progress.skipped = data.skipped;
-                let mut blocks = index_blocks.then(Vec::new);
-                let result = hash_file(&path, &meta, &mut buffer, &mut blocks, |bytes| {
-                    progress.bytes += bytes;
-                    if last.elapsed() >= Duration::from_millis(125) {
-                        update(&progress);
-                        last = Instant::now()
-                    }
-                    !cancel.load(Ordering::Relaxed)
-                });
+                if last.elapsed() >= Duration::from_millis(125) {
+                    update(&progress);
+                    last = Instant::now()
+                }
+                let mut blocks = options.blocks.then(Vec::new);
+                let result = hash_file(
+                    &path,
+                    &meta,
+                    &mut buffer,
+                    &mut blocks,
+                    options.cache.as_ref(),
+                    |bytes| {
+                        progress.bytes += bytes;
+                        if last.elapsed() >= Duration::from_millis(125) {
+                            update(&progress);
+                            last = Instant::now()
+                        }
+                        !cancel.load(Ordering::Relaxed)
+                    },
+                );
                 check()?;
                 match result {
-                    Ok(hash) => {
+                    Ok(FileHash {
+                        hash,
+                        stamp,
+                        reused,
+                    }) => {
                         if let Some(list) = blocks
                             && !list.is_empty()
                         {
                             data.blocks.insert(hash, list);
                         }
                         data.add(idx, display(&path), meta.len(), hash);
+                        data.entries.last_mut().unwrap().stamp = stamp;
+                        progress.reused += usize::from(reused);
                         progress.files += 1
                     }
                     Err(e) => skip(&mut data, &path, e),

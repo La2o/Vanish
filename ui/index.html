@@ -6,64 +6,104 @@
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
 <script defer src="recovery.js"></script>
+<script defer src="protection.js"></script>
 </head>
 <body>
 <header><div class="wrap">
   <div class="mark"><svg viewBox="0 0 256 256" width="35" height="35"><path fill="white" d="M29 54H80L146 203H96Z"/><path fill="#50dfb5" d="M175 54H227L164 195L139 137Z"/></svg></div>
   <div class="brand">Vanish</div><button class="creator link" data-link="creator" title="View La2o on GitHub">by La2o</button>
   <div class="spacer"></div>
-  <span id="badge">Sample data</span>
+  <span id="badge" hidden>Sample data</span>
+  <button id="homeBtn" hidden>Home</button>
   <button id="aboutBtn" aria-label="About Vanish" title="About Vanish" class="plain" data-icon="info"></button>
-  <button id="recoveryBtn" data-icon="disk">Recover files</button>
-  <button id="newScan" class="primary" data-icon="plus">New scan</button>
+  <button id="recoveryBtn" data-icon="disk" hidden>Recover files</button>
+  <button id="newScan" class="primary" data-icon="plus" hidden>New scan</button>
 </div></header>
-<main class="wrap" id="simulator">
+<main class="wrap" id="home">
+  <section class="welcome">
+    <div>
+      <h1>Which files need a backup?</h1>
+      <p>Choose a folder you care about and a place where you keep copies. Vanish shows what you could lose if a drive stopped working.</p>
+      <div><button class="primary" id="begin" data-icon="folder">Check my files</button>
+      <button id="example">Try an example</button></div>
+    </div>
+    <svg viewBox="0 0 320 235" aria-hidden="true">
+      <defs><linearGradient id="face" x2=".25" y2="1"><stop stop-color="#96f3d0"/><stop offset="1" stop-color="#33bb95"/></linearGradient></defs>
+      <circle cx="165" cy="118" r="109" fill="#236052" opacity=".45"/>
+      <circle cx="165" cy="118" r="98" fill="none" stroke="#b5e6cc" stroke-dasharray="3 6" opacity=".65"/>
+      <g transform="rotate(-8 153 118)">
+        <path fill="#31a887" d="M49 166V64Q49 51 62 51H120L141 71H244Q256 71 256 83V166Z"/>
+        <rect x="67" y="68" width="150" height="90" rx="8" fill="#c9dbfc" transform="rotate(-5 142 113)"/>
+        <rect x="106" y="49" width="124" height="113" rx="8" fill="#f3f7f2" transform="rotate(14 168 106)"/>
+        <path fill="url(#face)" d="M48 99Q47 88 59 88H248Q263 88 261 102L253 173Q252 184 239 184H62Q51 184 51 172Z"/>
+        <path stroke="#ebfff5" fill="none" d="M51 91Q54 88 60 88H247Q260 88 261 100" stroke-width="2"/>
+      </g>
+      <circle cx="236" cy="163" r="39" fill="#12342e"/><circle cx="236" cy="163" r="32" fill="#d9fff0"/>
+      <path d="M220 163l11 11 21-23" fill="none" stroke="#057d5b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </section>
+  <div class="choices">
+    <button id="beginPlan" data-icon="shield"><b>Plan a backup</b><span>See what to copy and which drive has room.</span></button>
+    <button id="beginRecovery" data-icon="disk"><b>Recover files</b><span>Put copies back into their original folders using a saved file list.</span></button>
+    <button id="beginHistory" data-icon="clock"><b>Past scans</b><span>See which files changed or lost their only spare copy.</span></button>
+  </div>
+  <footer>Scans run on your PC. Vanish leaves the original files alone. <button class="link" data-link="support">Support on Ko-fi ↗</button></footer>
+</main>
+<main class="wrap" id="simulator" hidden>
   <div id="error" role="alert" hidden></div>
   <div class="intro">
-    <div><h1>Loss simulator</h1><p id="description">Choose a disk to see which files have another copy.</p></div>
-    <div class="switch"><button data-mode="disk" data-icon="disk">Disk loss</button><button data-mode="folder" data-icon="folder">Folder loss</button></div>
+    <div><h1>Backup check</h1><p id="description"></p></div>
+    <div class="switch"><button data-mode="disk" data-icon="disk">By drive</button><button data-mode="folder" data-icon="folder">By folder</button></div>
+  </div>
+  <div class="scanbar">
+    <div id="scanSummary">Explore three sample disks</div>
+    <button class="link" id="rescan" hidden>Rescan</button>
+    <button id="past" data-icon="clock">Past scans</button>
+    <button id="planner" data-icon="shield" disabled>Plan a backup</button>
   </div>
   <div id="warnings" hidden></div>
   <div class="overview">
     <section class="sources">
-      <div class="heading"><h2>Scan sources</h2><button id="edit" class="link">Edit folders</button></div>
+      <div class="heading"><h2>Folders checked</h2><button id="edit" class="link">Edit folders</button></div>
       <div id="roots"></div>
-      <button hidden id="saveInventory" class="link">Save folder inventory</button>
+      <button hidden id="saveInventory" class="link">Save file list for recovery</button>
     </section>
     <section class="impact" aria-live="polite">
       <div class="chart"><svg viewBox="0 0 200 200" id="meter" aria-hidden="true"></svg>
-        <div><strong id="percent"></strong><small id="metric">bytes matched</small></div>
+        <div><strong id="percent"></strong><small id="metric">copied by size</small></div>
       </div>
       <div class="stats">
         <div id="scenario"></div>
         <div class="stat"><i></i><div>Copy found<span id="safeCount"></span></div><strong id="safe"></strong></div>
         <div class="stat"><i></i><div>At risk<span id="riskCount"></span></div><strong id="risk"></strong></div>
-        <div class="unique">Unique data at risk<strong id="unique"></strong></div>
+        <div class="unique">To back up<strong id="unique"></strong></div>
       </div>
     </section>
   </div>
+  <p id="advice"></p>
   <section class="files">
     <div class="heading"><h2>File details</h2><span id="count"></span><div class="spacer"></div>
     <div class="tabs"><button data-tab="all">All</button><button data-tab="risk">At risk</button><button data-tab="safe">Copy found</button></div>
-    <label class="search" data-icon="search"><input id="query" type="search" placeholder="Search paths" aria-label="Search paths"></label></div>
-    <div class="grid labels"><span>Original file</span><span>Size</span><span>Status</span><span>Matching copy</span></div>
+    <label class="search" data-icon="search"><input id="query" type="search" placeholder="Search files" aria-label="Search files"></label></div>
+    <div class="grid labels"><span>Original file</span><span>Size</span><span>Status</span><span>Copy found here</span></div>
     <div id="rows"></div>
     <div class="pager" hidden><button id="prev">Previous</button><span id="range"></span><button id="next">Next</button></div>
   </section>
-  <footer>Only files read during this scan are compared. A matching copy is no guarantee of recovery. <button class="link" id="help">How it works</button> · <button class="link" data-link="support">Support on Ko-fi ↗</button></footer>
+  <footer>Vanish can only find copies in the folders you choose. <button class="link" id="help">Help</button> · <button class="link" data-link="support">Support on Ko-fi ↗</button></footer>
 </main>
 <main class="wrap" id="recovery" hidden>
-  <div class="intro"><div><h1>File recovery</h1><p>Rebuild original paths from matching files on local disks.</p></div>
-    <button id="back">Back to simulator</button></div>
+  <div class="intro"><div><h1>File recovery</h1><p>Put copies back in their original folders, even if you renamed them.</p></div>
+    <button id="back">Back to backup check</button></div>
   <div id="recoveryError" role="alert" hidden></div>
   <div id="inputs" class="overview">
-    <section class="step"><span class="stepnum">1</span><h2>Original inventory</h2>
-      <p>Open a trusted .vanish file saved before the loss. It records names, sizes and checksums.</p>
-      <button id="openMap" data-icon="file">Choose inventory</button><p id="mapName"></p>
-      <div class="notice">Still have the original? Run a new scan, then select <b>Save folder inventory</b>. Keep it on another disk.</div>
+    <section class="step"><span class="stepnum">1</span><h2>What did you lose?</h2>
+      <p>Choose a scan from before you lost the files, or open a .vanish file list you saved earlier.</p>
+      <select id="pastFolder" aria-label="Folder from a past scan"><option value="">Choose a past scan…</option></select>
+      <button id="openMap" data-icon="file">Open a .vanish file</button><p id="mapName"></p>
+      <div class="notice">A file list remembers where files belong. You still need copies of the files to get them back.</div>
     </section>
-    <section class="step"><span class="stepnum">2</span><h2>Surviving copies</h2>
-      <p>Add folders that might hold copies. Renamed and reorganized files work too.</p>
+    <section class="step"><span class="stepnum">2</span><h2>Where should we look?</h2>
+      <p>Choose folders on your PC or backup drive that may have copies.</p>
       <button id="addSurvivor" data-icon="plus">Add folders</button>
       <div id="survivors"></div>
       <button class="primary" id="prepare" disabled data-icon="scan">Find matches</button>
@@ -76,9 +116,9 @@
     <p id="ghostNote" class="notice"></p>
     <div class="actions"><b id="resultMap"></b><button id="resetPlan" class="link">Change sources</button></div>
     <section class="files" id="recoveryFiles">
-      <div class="heading"><h2>Original paths</h2><span id="found"></span><div class="spacer"></div>
+      <div class="heading"><h2>Original files</h2><span id="found"></span><div class="spacer"></div>
         <label><input type="checkbox" id="missing"> Missing only</label>
-        <label class="search" data-icon="search"><input id="recQuery" type="search" placeholder="Search paths" aria-label="Search original paths"></label>
+        <label class="search" data-icon="search"><input id="recQuery" type="search" placeholder="Search files" aria-label="Search original paths"></label>
       </div>
       <div id="recoveryRows"></div>
       <div id="recPager" class="pager" hidden><button id="recPrev">Previous</button><span id="recRange"></span><button id="recNext">Next</button></div>
@@ -86,32 +126,66 @@
   </div>
 </main>
 <dialog id="saveDialog">
-  <form method="dialog"><h2>Save folder inventory</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
-  <p>Save one folder or drive per inventory. Use a new filename on a separate disk. File contents are not included.</p>
+  <form method="dialog"><h2>Save file list for recovery</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
+  <p>Pick a folder and save its list on a different drive. This list helps you put files back in the right place. You still need copies of your files.</p>
   <select aria-label="Original folder" id="saveSource"></select>
   <p id="saveNote"></p>
   <button id="saveConfirm" class="primary">Save as…</button>
 </dialog>
 <dialog id="setup">
   <form method="dialog"><h2>New scan</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
-  <p>Choose local folders to compare. Include folders from a second disk to check for independent copies.</p>
+  <p id="folderHelp">Choose the folder you want to check, such as Pictures.</p>
   <div id="chosen"></div>
   <button id="add" data-icon="plus">Add folders</button>
-  <div class="notice">Scanning is read-only and local. After scanning, save an inventory on a separate disk for future recovery.</div>
+  <div class="notice">
+    <label><input id="track" type="checkbox" checked> Remember this scan on this PC</label>
+    <p>Save a list of files for recovery and skip reading unchanged files next time. This does not save copies.</p>
+    <details><summary>More options</summary><label><input id="full" type="checkbox"> Check every file again, even if it looks unchanged</label></details>
+  </div>
   <p role="alert" id="problem"></p>
   <div class="actions"><button id="demo" class="link">Use sample data</button><button id="start" class="primary" data-icon="scan">Start scan</button></div>
 </dialog>
 <dialog id="busy"><h2>Scanning files</h2><progress></progress><p id="progress">Preparing folders…</p><button id="cancel">Cancel scan</button></dialog>
 <dialog id="about">
-  <form method="dialog"><h2>Vanish 0.2.0</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
+  <form method="dialog"><h2>Vanish 0.3.0</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
   <p>Created by La2o · github.com/La2o</p>
   <h3>What survives?</h3>
-  <p>Disk loss removes every scanned folder on the selected Windows disk. Folder loss removes one folder, so matches can be on the same device. Both are simulations. No files are deleted.</p>
-  <p>Vanish compares BLAKE3 hashes of whole files. At risk means no matching contents were found in the remaining sources. Unique data counts identical at-risk contents once. A file can change after scanning.</p>
-  <p>Links, cloud placeholders and unreadable files are excluded. Disk numbers may hide complex storage layouts. Restore requires a saved inventory and accessible matching contents.</p>
+  <p>Choose By drive to see what you could lose if a drive stopped working. By folder also finds copies on the same drive. Neither option deletes files.</p>
+  <p>“At risk” means Vanish found no other copy in the places checked. “To back up” counts each different file once, even if it has several names.</p>
+  <p>Vanish skips shortcuts to folders, online-only files and anything it cannot read. Keep copies on separate drives and test them before deleting anything.</p>
   <h3>Community license</h3><p>Personal use is free. Commercial use requires a separate paid written license from La2o. See LICENSE.md and COMMERCIAL.md.</p>
   <button data-link="support" class="primary">Support Vanish on Ko-fi ↗</button>
   <p>Donations are optional and grant no commercial rights.</p>
 </dialog>
 <dialog id="details"><form method="dialog"><h2 id="detailsTitle"></h2><button class="close plain" aria-label="Close" data-icon="close"></button></form><div id="detailBody"></div></dialog>
+<dialog class="wide" id="timeline">
+  <form method="dialog"><h2>Past scans</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
+  <p>Open a scan to see what you had that day. A scan saves the list of files, not their contents.</p>
+  <div id="historyList"></div>
+  <div id="comparePanel" hidden>
+    <h3>Compare the same folders over time</h3>
+    <div class="controls"><select id="older" aria-label="Earlier scan"></select><span>→</span><select id="newer" aria-label="Later scan"></select><button id="compare" class="primary">Compare</button></div>
+    <div id="delta"></div>
+  </div>
+</dialog>
+<dialog class="wide" id="backupDialog">
+  <form method="dialog"><h2>Backup planner</h2><button class="close plain" aria-label="Close" data-icon="close"></button></form>
+  <p id="planExplanation"></p>
+  <div id="planInputs">
+    <div id="goal"></div>
+    <details><summary>Change copies, free space or folder priorities</summary>
+      <div class="controls">
+        <label>Total copies, including original <select id="copies"><option>2</option><option>3</option></select></label>
+        <label>Leave free on each drive (GB) <input id="reserve" type="number" min="0" max="1000000" step="1" value="1"></label>
+      </div>
+      <p>Choose what to protect first and where to put copies. “Backup folder” means Vanish counts copies there but won’t plan backups of that folder’s own files.</p>
+      <div id="priorities"></div>
+    </details>
+    <button id="calculate" class="primary">Show my plan</button>
+  </div>
+  <div id="planResult" hidden>
+    <div class="actions"><button class="link" id="adjust">← Adjust priorities</button><button id="exportPlan">Save checklist…</button></div>
+    <div id="proposal"></div>
+  </div>
+</dialog>
 </body></html>

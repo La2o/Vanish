@@ -1,10 +1,63 @@
 use std::{env, path::PathBuf, process::ExitCode, sync::atomic::AtomicBool};
 use vanish::{Filter, Inventory, Mode, scan};
+use vanish::{history::Catalog, planner::Settings};
+
+fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
+    serde_json::to_writer_pretty(std::io::stdout().lock(), value).map_err(|e| e.to_string())
+}
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let command = args.next().unwrap_or_default();
     let flag = AtomicBool::new(false);
+    let id = |v: Option<String>| {
+        v.and_then(|n| n.parse::<i64>().ok())
+            .filter(|n| *n > 0)
+            .ok_or("Supply a valid snapshot ID.")
+    };
+    match command.as_str() {
+        "track" => {
+            let mut args = args.peekable();
+            let full = args.next_if(|s| s == "--full").is_some();
+            let paths = args.map(PathBuf::from).collect::<Vec<_>>();
+            return print_json(&Catalog::local()?.record(&paths, full, &flag, |_| {})?);
+        }
+        "history" => return print_json(&Catalog::local()?.list()?),
+        "diff" => {
+            return print_json(&Catalog::local()?.diff(
+                id(args.next())?,
+                id(args.next())?,
+                0,
+                usize::MAX,
+            )?);
+        }
+        "export" => {
+            let data = Catalog::local()?.load(id(args.next())?)?;
+            let source = args
+                .next()
+                .and_then(|n| n.parse::<usize>().ok())
+                .ok_or("Supply a zero-based folder index.")?;
+            return data.save_inventory(
+                source,
+                &PathBuf::from(args.next().ok_or("Supply a new .vanish filename.")?),
+            );
+        }
+        "backup-plan" => {
+            let copies = args
+                .next()
+                .and_then(|s| s.parse().ok())
+                .ok_or("Specify 2 or 3 copies.")?;
+            let roots = args.map(PathBuf::from).collect::<Vec<_>>();
+            let data = scan(&roots, &flag, |_| {})?;
+            return print_json(&data.backup_plan(&Settings {
+                copies,
+                reserve: 1024 * 1024 * 1024,
+                priority: vec![1; roots.len()],
+                destinations: vec![true; roots.len()],
+            })?);
+        }
+        _ => {}
+    }
     let mut next = |name: &str| {
         args.next()
             .map(PathBuf::from)
@@ -85,6 +138,9 @@ fn run() -> Result<(), String> {
             );
             println!(
                 "\nvanish-cli snapshot ORIGINAL OUTPUT.vanish\nvanish-cli plan MAP.vanish SURVIVOR [MORE ...]\nvanish-cli restore MAP.vanish NEW_DEST SURVIVOR [MORE ...]\nvanish-cli ghost MAP.vanish SURVIVOR [MORE ...]\n\nUse trusted inventories only. Ghost Drive is temporary. Press Enter to eject."
+            );
+            println!(
+                "\nvanish-cli track [--full] FOLDER [MORE ...]\nvanish-cli history\nvanish-cli diff OLD_ID NEW_ID\nvanish-cli export ID FOLDER_INDEX NEW.vanish\nvanish-cli backup-plan 2|3 FOLDER [MORE ...]\n\nTrack saves local metadata. Folder indices start at 0. Backup planning is read-only with 1 GiB reserved per target."
             );
             return Ok(());
         }

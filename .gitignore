@@ -4,3 +4,5 @@
 *.log
 *.report.json
 *.vanish
+*.sqlite*
+/artifacts/

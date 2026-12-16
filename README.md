@@ -1,79 +1,63 @@
 # Vanish
 
-**See what would disappear with a disk. Recover the files that still exist elsewhere.**
+**Find files that need a backup. See where to put the copies. Get your folders back if a drive fails.**
 
-Vanish was created by [La2o](https://github.com/La2o). [Support development on Ko-fi](https://ko-fi.com/ygsnaffy)
+Vanish was created by [La2o](https://github.com/La2o). It runs on your Windows PC. Your files and scan results stay on your computer.
 
-Vanish is a Windows desktop app and Rust CLI for comparing local folders. It can reconstruct an original folder tree from identical files scattered across your disks, even when someone renamed or reorganized them. **You need an inventory saved before the loss and surviving copies of the data.** Vanish cannot undelete files or rebuild missing bytes from a checksum.
+[![Latest release](https://img.shields.io/github/v/release/La2o/Vanish?style=flat&labelColor=172744&color=2069eb&label=release)](https://github.com/La2o/Vanish/releases/latest)
+[![All downloads](https://img.shields.io/github/downloads/La2o/Vanish/total?style=flat&labelColor=172744&color=007f78&label=all%20downloads&displayAssetName=false)](https://github.com/La2o/Vanish/releases)
+[![Latest release downloads](https://img.shields.io/github/downloads/La2o/Vanish/latest/total?style=flat&labelColor=172744&color=6446ce&label=latest%20release%20downloads&displayAssetName=false)](https://github.com/La2o/Vanish/releases/latest)
+[![Support Vanish on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/ygsnaffy)
 
-## Try the simulator
+## Download for Windows
 
-Open `Vanish.exe` to explore the sample data. Select **New scan** and **Add folders**, choose separate local folders and start scanning. For disk comparisons include a folder from another physical disk.
+| Windows 64-bit | Which one should I get? | Downloads |
+| --- | --- | --- |
+| [**Download Setup**](https://github.com/La2o/Vanish/releases/latest/download/Vanish-Windows-x64-Setup.exe) | Recommended. Run the installer, then open Vanish from Start. | ![Setup downloads](https://img.shields.io/github/downloads/La2o/Vanish/Vanish-Windows-x64-Setup.exe?style=flat&labelColor=172744&color=246add&label=downloads&displayAssetName=false) |
+| [Portable ZIP](https://github.com/La2o/Vanish/releases/latest/download/Vanish-Windows-x64.zip) | Extract the ZIP and open `Vanish.exe` without installing. | ![ZIP downloads](https://img.shields.io/github/downloads/La2o/Vanish/Vanish-Windows-x64.zip?style=flat&labelColor=172744&color=246add&label=downloads&displayAssetName=false) |
 
-- **Disk loss** takes all scanned folders on one Windows disk out of the comparison. Ordinary partitions on the same device count together. Unidentified disks are excluded. Some hardware and virtualization layers can hide shared points of failure.
-- **Folder loss** removes just the selected folder. Matches on the same disk count in this mode.
-- **At risk** means no whole-file BLAKE3 match was found in the remaining scanned sources. **Unique data at risk** counts identical at-risk contents once. Figures use decimal units and logical file sizes. Select a row to see the full path and an example match.
+This preview is unsigned. Windows may show a warning. [Check the download](https://github.com/La2o/Vanish/releases/latest/download/SHA256SUMS.txt) or [see all releases](https://github.com/La2o/Vanish/releases). GitHub counts each downloaded file, including repeat downloads and checksums. These counts do not measure installations or unique users.
 
-## Save an inventory before a loss
+![Vanish home screen](https://raw.githubusercontent.com/La2o/Vanish/main/docs/home.png)
 
-After a real scan, select **Save folder inventory** and choose an original folder or drive. Save each source as a separate `.vanish` file on another disk. Pick a new filename every time. The simulator keeps its unsaved results in memory.
+## Check your files in three steps
 
-An inventory stores relative paths, empty folders, logical sizes, content hashes and the scan's skipped-entry count. It is private, unencrypted metadata. Its checksum detects accidental damage and does not authenticate the author. Open only inventories you trust. Keep independent backups of the contents as well.
+1. Click **Check my files**. Choose a folder you care about, such as Pictures.
+2. Click **Add another folder**. Choose where you keep copies, such as a folder on a USB drive.
+3. Click **Start scan**. Select **At risk** to see which files have no other copy in the places you checked.
 
-## Recover files
+You can also choose **Try an example** to explore without scanning anything.
 
-1. Select **Recover files** and choose the original inventory. The original drive can be offline.
-2. Add surviving folders and select **Find matches**. Vanish reads these files locally and checks their contents against the saved hashes.
-3. Inspect **Missing only**, or select **Restore available** or **Restore** beside one file. Pick a parent folder with enough free space.
-4. Open the new numbered recovery folder. Vanish stages each file, verifies the written contents against its original BLAKE3 hash, then publishes it without replacing an existing path. Cancellation keeps completed files. Review any missing or failed entries.
+Vanish checks the contents, so it can recognize a photo even if you changed its name. **By drive** shows what you could lose if that drive stopped working. **By folder** also counts copies on the same drive. Those copies could disappear together if the drive fails.
 
-An empty file can be reconstructed from its inventory. For nonempty files, at least one whole matching copy must be present when preparing recovery. If a copy changes afterward, Vanish checks each requested 1 MiB block against the verified scan and tries other matching copies before failing.
+## Plan a backup
 
-## Ghost Drive
+Select **Plan a backup** and choose your folders. Click **Show my plan** to see which files need a copy and which drive has room. The default goal is one original and one spare on a different drive. You can give family photos priority or ask for two spares.
 
-Choose **Mount Ghost Drive** in the recovery results to browse available files in Explorer under a free letter from G through Z. Unmatched files stay visible in the recovery report. No remote server, account or network share is involved.
+Choose **Save checklist** to get a list you can open in Notepad. Copy the suggested files in File Explorer, then scan again. Keep your originals and open a few backup files to make sure they work.
 
-This preview uses the built-in Windows Cloud Files filter on local NTFS storage to fetch data from the scanned folders on demand. It creates read-only placeholders in a temporary cache and blocks new files in the projected directories. Opening files may use local disk space, including reads by Explorer previews or other apps. The original files are never linked into the drive.
+## See what changed
 
-Keep Vanish running and source disks connected. Close files and select **Eject** before exiting. Never save work inside the temporary drive. Forced termination can leave a temporary mapping or cache under `%TEMP%\Vanish-Ghost-*`. Sign out and back in if an abandoned session mapping remains.
+Choose **Past scans**. Open a scan to see what you had that day, or compare two scans of the same folders. Vanish points out new files, changed files, missing files and files that lost a spare copy.
 
-## CLI
+The first scan reads the files. Later scans can skip reading files that appear unchanged. For a fresh check, choose **More options** and check every file again.
 
-```powershell
-.\vanish-cli.exe demo
-.\vanish-cli.exe disk "D:\Photos" "E:\Backups"
-.\vanish-cli.exe folder "D:\Photos" "D:\Copies"
-.\vanish-cli.exe snapshot "D:\Photos" "E:\Photos.vanish"
-.\vanish-cli.exe plan "E:\Photos.vanish" "E:\Backups" "F:\Camera"
-.\vanish-cli.exe restore "E:\Photos.vanish" "C:\RecoveredPhotos" "E:\Backups" "F:\Camera"
-.\vanish-cli.exe ghost "E:\Photos.vanish" "E:\Backups" "F:\Camera"
-```
+**Remember this scan on this PC** saves file names, locations and details used to recognize them. Turn it off for a one-time check. Saved scans stay on this PC until you remove them, even after uninstalling. Keep private file lists somewhere safe.
 
-The CLI restore destination must be new and its parent must already exist. Partial recovery returns a nonzero status with a JSON report. Press **Enter** to eject the CLI drive. Reports can include private paths.
+## Get your files back
 
-## Scope and limits
+1. Select **Recover files**. Pick a scan from before the loss, or open a trusted `.vanish` file list.
+2. Add folders that may still contain copies. Select **Find matches**.
+3. Choose **Restore available** to put the files into a new folder. You can also restore just one file. Vanish checks each copy and leaves existing files alone.
 
-Vanish 0.2.0 is a preview. It compares file contents and restores paths. Permissions, timestamps, hard-link relationships, alternate data streams and other metadata are not preserved. Links, reparse points, offline placeholders, unsupported paths and unreadable files are excluded. A skipped directory may contain many files. Review the first 100 skipped items in the scan warning panel.
+**A file list is a map.** It remembers names and folders. It cannot recreate missing contents. You need surviving copies. Use **Save file list for recovery** to keep a list on a separate drive in case you lose your PC.
 
-Inventories are limited to 256 MiB. Scanning is not an atomic snapshot. Avoid modifying the selected trees during a scan, restore or mount. Verify important backups independently before retiring storage.
+To look around first, choose **Browse in Ghost Drive**. Open the temporary drive in File Explorer. Keep Vanish running and your drives connected. When finished, close the files and choose **Eject**. Restore anything you want to keep.
 
-## Build on Windows x64
+Vanish can only check files it can read. Review skipped items and keep independent backups. [Technical details, command line and build instructions](https://github.com/La2o/Vanish/blob/main/docs/technical.md).
 
-Use stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, the Windows SDK and WebView2. Tauri embeds the HTML, CSS and JavaScript from `ui/`. No Node build or development server is required.
+## License and support
 
-```powershell
-cargo build --locked --release
-cargo test --locked --release
-cargo clippy --locked --release --all-targets -- -D warnings
-cargo run --locked --release --no-default-features --bin vanish-cli -- demo
-```
+Personal use, noncommercial education and independent noncommercial research are free under the [Vanish Community License](LICENSE.md). Business use and paid client work require a [paid written license](COMMERCIAL.md). [Ko-fi donations](https://ko-fi.com/ygsnaffy) are optional and do not purchase commercial rights.
 
-The two opt-in Windows integration tests temporarily map a free drive letter using synthetic data. Run them sequentially with `cargo test --release --locked --test recovery -- --ignored --test-threads=1`.
-
-To stage a Windows x64 preview with dependency notices, run `scripts/preview.ps1` in PowerShell 7 with Python 3 and Cargo on PATH. Close any copy of the executable being replaced.
-
-## License
-
-Free for personal use, noncommercial education and independent noncommercial research under the [Vanish Community License](LICENSE.md). Business operations, commercial hosting and paid client work require a [paid written license](COMMERCIAL.md). Ko-fi donations are optional and grant no commercial rights. Contributors should review the [contributor agreement](CLA.md).
-
-Third-party software retains its own terms. Review notices and source availability before redistributing a build.
+[Contributor agreement](CLA.md) · [Report a problem](https://github.com/La2o/Vanish/issues) · [Support on Ko-fi](https://ko-fi.com/ygsnaffy)

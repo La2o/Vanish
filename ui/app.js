@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const invoke = window.__TAURI__.core.invoke;
 const paths = {
+  clock:'M4 5V2M4 5h4M4 5a9 9 0 1 1-1 10M12 7v5l3 2',
+  shield:'M12 2L4 5v6q0 7 8 11 8-4 8-11V5zM8 12l3 3 5-6',
   disk:'M4 5h16l2 9v5H2v-5zM2 14h20M6 16.5h.1M10 16.5h.1',
   folder:'M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z',
   plus:'M12 5v14M5 12h14', close:'M6 6l12 12M6 18L18 6',
@@ -39,6 +41,18 @@ function size(n) {
 const count=n=>fmt(n)+(n===1?' file':' files');
 const nameOf=p=>p.split(/[\\/]/).pop()||p;
 let data, sample=true, mode='disk',target=0,tab='all',offset=0,seq=0,chosen=[],timer;
+let planAfterScan=false;
+function home(show){
+  $('home').hidden=!show;
+  for(const key of ['simulator','newScan','recoveryBtn','badge','homeBtn'])$(key).hidden=show;
+  window.scrollTo(0,0);
+}
+$('homeBtn').onclick=()=>home(true);
+$('begin').onclick=()=>setup(false);
+$('beginPlan').onclick=()=>setup(false,true);
+$('beginHistory').onclick=()=>$('past').click();
+$('beginRecovery').onclick=()=>$('recoveryBtn').click();
+$('example').onclick=()=>load(null).catch(e=>details('Unable to load example',[['Error',String(e)]]));
 function error(message){
   $('error').hidden=!message;
   $('error').textContent=message;
@@ -106,17 +120,20 @@ async function refresh(){
     error('');
     renderSources(s.lost_sources);
     const disk=mode==='disk';
-    $('description').textContent=disk?'Choose a disk to see which files have another copy.':'Choose a folder to remove. Matches can be on the same disk.';
+    $('description').textContent=disk?'Choose a drive to see what would happen if it stopped working.':'Compare one folder with the others, even on the same drive.';
     all('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
     all('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
     const source=data.sources[target];
-    $('scenario').textContent=(disk?'Disk '+source.disk:nameOf(source.path))+' offline';
+    $('scenario').textContent=disk?'If drive '+source.path.slice(0,2)+' failed':'If you lost '+nameOf(source.path);
     $('scenario').title=source.path;
     const matched=s.bytes-s.unmatched_bytes;
     drawChart(s.bytes?matched/s.bytes:null);
     $('safe').textContent=size(matched);
     $('risk').textContent=size(s.unmatched_bytes);
     $('unique').textContent=size(s.unique_missing_bytes);
+    $('advice').textContent=!s.affected?'No files could be checked here.':s.unmatched?
+      'We couldn’t find another copy of '+count(s.unmatched)+' in the folders checked. Choose “At risk” to see which ones.':
+      'Every file checked here had another copy. Open a few copies to make sure they work.';
     $('safeCount').textContent=count(s.affected-s.unmatched);
     $('riskCount').textContent=count(s.unmatched);
     $('count').textContent=fmt(total);
@@ -134,7 +151,7 @@ async function refresh(){
       w.append(skipped);
     }
     if(s.uncertain)w.append(el('span','',s.uncertain+' unmapped sources excluded.'));
-    if(disk&&s.lost_sources.length+s.uncertain===data.sources.length)w.append(el('span','','No separate disk scanned. Add another disk or try folder loss.'));
+    if(disk&&s.lost_sources.length+s.uncertain===data.sources.length)w.append(el('span','','Only one drive was checked. Choose Edit folders to add a backup drive, or By folder to compare folders on this drive.'));
     if(!disk&&data.sources.some(v=>v.disk==null))w.append(el('span','','Some disks could not be identified. Folder matches do not establish disk independence.'));
     w.hidden=!w.childElementCount;
   }catch(e){if(id===seq)error(String(e))}
@@ -147,11 +164,22 @@ function reset(){
 }
 async function load(roots){
   seq++;
-  const info=await invoke('inventory',{roots});
+  const info=await invoke('inventory',{roots,tracked:$('track').checked,full:$('full').checked});
+  activateScan(info,roots===null);
+}
+function activateScan(info,demo){
+  home(false);
+  seq++;
   data=info;
-  sample=roots===null;
+  sample=demo;
   $('saveInventory').hidden=sample;
-  $('badge').textContent=sample?'Sample data':'Local scan';
+  $('badge').textContent=sample?'Sample data':data.historical?'Past snapshot':'Local scan';
+  $('rescan').hidden=sample;
+  $('planner').disabled=data.historical;
+  const snap=data.snapshot;
+  $('scanSummary').textContent=sample?'Explore three sample disks':data.historical?
+    'Historical snapshot · '+new Date(snap.time).toLocaleString()+' · Rescan to plan a backup':
+    snap?'Scan #'+snap.id+'  ·  '+fmt(snap.reused)+' unchanged files skipped  ·  '+size(snap.bytes_read)+' read':'One-time check · no history saved';
   $('badge').classList.toggle('local',!sample);
   $('edit').textContent=sample?'Use my folders':'Edit folders';
   const index=data.sources.findIndex(s=>s.disk!=null);
@@ -161,6 +189,10 @@ async function load(roots){
   reset();
 }
 function listChosen(){
+  $('folderHelp').textContent=!chosen.length?'Choose the folder you care about, such as Pictures.':
+    chosen.length===1?'Now add a folder on a different drive, such as a USB drive. You can also scan just this folder to save a file list.':
+    'Ready to compare. Vanish checks the files you chose without changing them.';
+  $('add').lastChild.textContent=chosen.length?'Add another folder':'Choose a folder';
   $('chosen').replaceChildren();
   chosen.forEach((p,i)=>{
     const line=el('div','chosen');
@@ -173,7 +205,9 @@ function listChosen(){
   });
   $('start').disabled=!chosen.length;
 }
-function setup(edit){
+function setup(edit,plan=false){
+  planAfterScan=plan;
+  $('setup').querySelector('h2').textContent=plan?'Plan a backup':'Check my files';
   chosen=edit&&!sample?data.sources.map(s=>s.path):[];
   $('problem').textContent='';
   listChosen();
@@ -181,6 +215,11 @@ function setup(edit){
 }
 $('newScan').onclick=()=>setup(false);
 $('edit').onclick=()=>setup(true);
+$('rescan').onclick=()=>setup(true);
+$('track').onchange=()=>{
+  $('full').disabled=!$('track').checked;
+  $('full').checked=!$('track').checked;
+};
 $('aboutBtn').onclick=$('help').onclick=()=>$('about').showModal();
 $('add').onclick=async()=>{
   try{
@@ -201,9 +240,9 @@ $('start').onclick=async()=>{
   $('busy').showModal();
   const poll=setInterval(async()=>{
     const p=await invoke('progress');
-    $('progress').textContent=count(p.files)+'  ·  '+size(p.bytes)+' read  ·  '+fmt(p.skipped)+' skipped';
+    $('progress').textContent=count(p.files)+'  ·  '+fmt(p.reused)+' unchanged  ·  '+size(p.bytes)+' read  ·  '+fmt(p.skipped)+' skipped';
   },250);
-  try{await load(chosen)}
+  try{await load(chosen);if(planAfterScan)$('planner').click()}
   catch(e){$('problem').textContent=String(e);$('setup').showModal()}
   finally{clearInterval(poll);$('busy').close()}
 };
@@ -224,4 +263,3 @@ all('[data-link]').forEach(b=>b.onclick=async()=>{
   try {await invoke('open_link',{destination:b.dataset.link})}
   catch(e){details('Could not open browser',[['Open this address',b.dataset.link==='support'?'https://ko-fi.com/ygsnaffy':'https://github.com/La2o']])}
 });
-load(null).catch(error);

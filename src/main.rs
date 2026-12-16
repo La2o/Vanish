@@ -10,10 +10,15 @@ use std::{
 use tauri::Manager;
 use vanish::recovery::{Outcome, Plan};
 use vanish::{Filter, Inventory, Mode, Progress};
+use vanish::{
+    history::{Catalog, Diff, Snapshot},
+    planner::{Proposal, Settings},
+};
 
 #[derive(Default)]
 struct Session {
     data: Mutex<Inventory>,
+    proposal: Mutex<Option<(Settings, Proposal)>>,
     progress: Mutex<Progress>,
     cancel: AtomicBool,
     running: AtomicBool,
@@ -68,9 +73,9 @@ async fn save_map(
     state: tauri::State<'_, Shared>,
 ) -> Result<Option<String>, String> {
     let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("Save inventory outside the original drive")
-        .add_filter("Vanish inventory", &["vanish"])
-        .set_file_name("Inventory.vanish")
+        .set_title("Save this file list on another drive")
+        .add_filter("Vanish file list", &["vanish"])
+        .set_file_name("My files.vanish")
         .save_file()
         .await
     else {
@@ -93,15 +98,26 @@ async fn choose_map() -> Option<PathBuf> {
 }
 #[tauri::command]
 async fn prepare(
-    path: PathBuf,
+    path: Option<PathBuf>,
+    snapshot: Option<i64>,
+    source: Option<usize>,
     roots: Vec<PathBuf>,
     state: tauri::State<'_, Shared>,
 ) -> Result<(), String> {
     work(state.inner(), move |s| {
         s.detach()?;
-        let plan = Plan::prepare(&path, &roots, &s.cancel, |p| {
-            *s.progress.lock().unwrap() = p.clone()
-        })?;
+        let update = |p: &Progress| *s.progress.lock().unwrap() = p.clone();
+        let plan = match (path, snapshot, source) {
+            (Some(path), None, None) => Plan::prepare(&path, &roots, &s.cancel, update)?,
+            (None, Some(id), Some(index)) => Plan::from_scan(
+                &Catalog::local()?.load(id)?,
+                index,
+                &roots,
+                &s.cancel,
+                update,
+            )?,
+            _ => return Err("Choose a past scan or a .vanish file first.".into()),
+        };
         *s.recovery.lock().unwrap() = Some(Arc::new(plan));
         Ok(())
     })
@@ -195,28 +211,96 @@ fn progress(state: tauri::State<Shared>) -> Progress {
 #[tauri::command]
 async fn inventory(
     roots: Option<Vec<PathBuf>>,
+    tracked: bool,
+    full: bool,
     state: tauri::State<'_, Shared>,
 ) -> Result<serde_json::Value, String> {
-    if state.running.swap(true, Ordering::AcqRel) {
-        return Err("A scan is in progress.".into());
-    }
-    state.cancel.store(false, Ordering::Relaxed);
-    *state.progress.lock().unwrap() = Progress::default();
-    let session = state.inner().clone();
-    let outcome = tauri::async_runtime::spawn_blocking(move || {
+    work(state.inner(), move |session| {
+        let update = |p: &Progress| *session.progress.lock().unwrap() = p.clone();
         let data = match roots {
             None => Inventory::demo(),
-            Some(paths) => vanish::scan(&paths, &session.cancel, |p| {
-                *session.progress.lock().unwrap() = p.clone()
-            })?,
+            Some(paths) if tracked => {
+                Catalog::local()?.record(&paths, full, &session.cancel, update)?
+            }
+            Some(paths) => vanish::scan(&paths, &session.cancel, update)?,
         };
         let info = serde_json::to_value(&data).map_err(|e| e.to_string())?;
         *session.data.lock().unwrap() = data;
+        session.proposal.lock().unwrap().take();
         Ok(info)
     })
-    .await;
-    state.running.store(false, Ordering::Release);
-    outcome.map_err(|e| e.to_string())?
+    .await
+}
+#[tauri::command]
+async fn history() -> Result<Vec<Snapshot>, String> {
+    tauri::async_runtime::spawn_blocking(|| Catalog::local()?.list())
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn forget_snapshot(id: i64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || Catalog::local()?.remove(id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn changes(old: i64, new: i64, offset: usize) -> Result<Diff, String> {
+    tauri::async_runtime::spawn_blocking(move || Catalog::local()?.diff(old, new, offset, 60))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn open_snapshot(
+    id: i64,
+    state: tauri::State<'_, Shared>,
+) -> Result<serde_json::Value, String> {
+    work(state.inner(), move |s| {
+        let data = Catalog::local()?.load(id)?;
+        let info = serde_json::to_value(&data).map_err(|e| e.to_string())?;
+        *s.data.lock().unwrap() = data;
+        s.proposal.lock().unwrap().take();
+        Ok(info)
+    })
+    .await
+}
+#[tauri::command]
+async fn backup(
+    settings: Option<Settings>,
+    offset: usize,
+    state: tauri::State<'_, Shared>,
+) -> Result<serde_json::Value, String> {
+    work(state.inner(),move|s|{
+        if let Some(settings)=settings{
+            let p=s.data.lock().unwrap().backup_plan(&settings)?;
+            *s.proposal.lock().unwrap()=Some((settings,p));
+        }
+        let guard=s.proposal.lock().unwrap();
+        let (_,p)=guard.as_ref().ok_or("Calculate a plan first.")?;
+        let rows=p.actions.iter().skip(offset).take(60).collect::<Vec<_>>();
+        Ok(serde_json::json!({"unique":p.unique,"covered":p.covered,"bytes":p.bytes,"needed":p.needed,
+            "assigned":p.assigned,"missing":p.missing,"budgets":p.budgets,"warnings":p.warnings,
+            "total":p.actions.len(),"rows":rows}))
+    }).await
+}
+#[tauri::command]
+async fn export_plan(state: tauri::State<'_, Shared>) -> Result<Option<String>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Save your checklist with a new name")
+        .add_filter("Text file", &["txt"])
+        .set_file_name("Vanish backup checklist.txt")
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = file.path().to_owned();
+    work(state.inner(), move |s| {
+        let guard = s.proposal.lock().unwrap();
+        let (settings, plan) = guard.as_ref().ok_or("Calculate a plan first.")?;
+        plan.export(settings, &path)?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
 }
 #[tauri::command]
 async fn report(
@@ -248,8 +332,25 @@ fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            pick, stop, progress, inventory, report, open_link, save_map, choose_map, prepare,
-            review, restore, mount, eject
+            pick,
+            stop,
+            progress,
+            inventory,
+            report,
+            open_link,
+            save_map,
+            choose_map,
+            prepare,
+            review,
+            restore,
+            mount,
+            eject,
+            history,
+            forget_snapshot,
+            changes,
+            open_snapshot,
+            backup,
+            export_plan
         ])
         .build(tauri::generate_context!())
         .expect("Failed to start Vanish")
